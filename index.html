@@ -54,6 +54,9 @@
   #other{min-height:200px}#otherk{min-height:90px}.olbl{display:block;font-size:13px;font-weight:650;margin:8px 0 4px}.olbl:first-of-type{margin-top:0}
   .hint{color:var(--mute);font-size:12.5px;margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
   .urlrow{display:flex;gap:8px;margin-bottom:10px}
+  .pastnote{display:flex;align-items:center;gap:10px;justify-content:space-between;background:#fff4d6;color:#5a4200;border:1px solid #f0d58a;border-radius:12px;padding:10px 12px;font-size:14px}
+  .pastnote[hidden]{display:none}
+  @media (prefers-color-scheme:dark){.pastnote{background:#3a2f10;color:#f5e2a8;border-color:#6b5520}}
   .urlrow input{flex:1;min-width:0;font-size:13px}
   .btn{display:inline-block;font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;white-space:nowrap}
   .btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -174,6 +177,7 @@
 </div>
 <div class="wrap">
   <div class="col">
+    <div class="pastnote" id="pastnote" hidden><span id="pasttxt"></span><button class="btn primary" id="pastnew">New event</button></div>
     <div class="card">
       <div class="urlrow">
         <a class="btn primary" id="open" href="https://www.evite.com/my-events" target="_blank" rel="noopener">Open Evite ↗</a>
@@ -249,7 +253,7 @@ const mid=(a,b)=>Math.round((a+b)/2);
 const num=v=>{const n=parseInt(v,10);return isNaN(n)||n<0?0:n};
 
 /* ---------- Evite page-text parser ---------- */
-const TYPE=/^(adults?|kids?|child(ren)?|teens?)$/i, KNOWN=/^(yes|maybe|no|no reply|not replied|delivered|not delivered|undelivered|undeliverable|sent|not sent|viewed|opened|unopened|bounced|failed|pending|draft|invited)$/i;
+const TYPE=/^(\d+\s+)?(adults?|kids?|child(ren)?|teens?)$/i, KNOWN=/^(yes|maybe|no|no reply|not replied|delivered|not delivered|undelivered|undeliverable|sent|not sent|viewed|opened|unopened|bounced|failed|pending|draft|invited)$/i;
 const STAT=s=>KNOWN.test(s)||(/^[A-Za-z][A-Za-z' -]{0,20}$/.test(s)&&s.split(/\s+/).length<=3&&!TYPE.test(s)&&!/^guests?$/i.test(s));
 const normStat=s=>{const l=s.trim().toLowerCase();return l==='yes'?'Yes':l==='maybe'?'Maybe':l==='no'?'No':'No reply'};
 const isKid=s=>/^(kid|child|teen)/i.test(s);
@@ -273,19 +277,25 @@ function parseEvite(text){
   // Guest rows: [name] [contact] type status [comment] then "Guest type status" extras
   const R=L.slice(head+1,end), rows=[];
   for(let i=1;i<R.length-1;i++){
-    if(!(TYPE.test(R[i])&&STAT(R[i+1])))continue;
-    const type=isKid(R[i])?'Kid':'Adult', status=normStat(R[i+1]);
-    if(/^guests?$/i.test(R[i-1]))rows.push({i,s:i-1,plus:true,type,status});
-    else if(i>=2&&isContact(R[i-1]))rows.push({i,s:i-2,name:R[i-2],contact:R[i-1],type,status});
-    else rows.push({i,s:i-1,name:R[i-1],contact:'',type,status});
-    i++;
+    if(!TYPE.test(R[i]))continue;
+    // counted sizes only right after a contact or "Guest" line
+    if(/^\d/.test(R[i])&&!(isContact(R[i-1])||/^guests?$/i.test(R[i-1])))continue;
+    let j=i;while(j<i+2&&j+2<R.length&&TYPE.test(R[j+1]))j++;
+    if(!STAT(R[j+1]))continue;
+    const ppl=[];for(let t=i;t<=j;t++){const m=R[t].match(/^(\d+)\s/),n=m?Math.min(+m[1],500):1;for(let c=0;c<n;c++)ppl.push(isKid(R[t].replace(/^\d+\s+/,''))?'Kid':'Adult')}
+    if(!ppl.length)ppl.push('Adult');
+    const type=ppl[0], more=ppl.slice(1), status=normStat(R[j+1]);
+    if(/^guests?$/i.test(R[i-1]))rows.push({i:j,s:i-1,plus:true,type,more,status});
+    else if(i>=2&&isContact(R[i-1]))rows.push({i:j,s:i-2,name:R[i-2],contact:R[i-1],type,more,status});
+    else rows.push({i:j,s:i-1,name:R[i-1],contact:'',type,more,status});
+    i=j+1;
   }
   const guests=[];
   rows.forEach((r,k)=>{
     const next=rows[k+1], stop=next?next.s:R.length;
     const comment=R.slice(r.i+2,stop).filter(s=>!(next&&!next.plus&&s===next.name)).join(' ');
-    if(r.plus){const g=guests[guests.length-1];if(g){g.extras.push({type:r.type,status:r.status});if(comment)g.comment=(g.comment+' '+comment).trim()}return}
-    guests.push({name:r.name,contact:r.contact,type:r.type,status:r.status,comment,extras:[]});
+    if(r.plus){const g=guests[guests.length-1];if(g){for(const t of [r.type,...r.more])g.extras.push({type:t,status:r.status});if(comment)g.comment=(g.comment+' '+comment).trim()}return}
+    guests.push({name:r.name,contact:r.contact,type:r.type,status:r.status,comment,extras:r.more.map(t=>({type:t,status:r.status}))});
   });
   const counts={};
   const add=(s,t)=>{counts[s]=counts[s]||{adults:0,kids:0};counts[s][t==='Kid'?'kids':'adults']++};
@@ -520,6 +530,8 @@ function renderEvBar(){
   E.evlist.innerHTML=sorted.map(e=>`<button class="mi${e.id===state.id?' cur':''}" role="menuitemradio" aria-checked="${e.id===state.id}" data-id="${esc(e.id)}"><span class="ck">${e.id===state.id?'✓':''}</span>${esc(e.name.trim()||'Untitled event')}<span class="ed">${esc(fmtDate(e.date))}</span></button>`).join('');
   E.evdel.disabled=store.list.length<2;
   E.evtname.textContent=state.name.trim()||'Untitled event';E.evtdate.textContent=fmtDate(state.date);
+  const past=/^\d{4}-\d\d-\d\d$/.test(state.date)&&state.date<todayISO();
+  $('pastnote').hidden=!past;if(past)$('pasttxt').textContent=`This event was ${fmtDate(state.date)}. For a new Evite, start a new event so this one is kept.`;
   document.title=(state.name.trim()||'Headcount')+' · Headcount';
 }
 const sv=(el,v)=>{if(el.value!==v)el.value=v};
@@ -555,6 +567,7 @@ function showForm(mode){
 E.evbtn.addEventListener('click',()=>{if(E.evmenu.hidden)openMenu();else closeMenu()});
 E.evlist.addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(!b)return;closeMenu();if(b.dataset.id!==state.id)switchTo(b.dataset.id)});
 E.evnew.addEventListener('click',()=>showForm('new'));
+$('pastnew').addEventListener('click',e=>{e.stopPropagation();openMenu();showForm('new')});
 E.evedit.addEventListener('click',()=>showForm('edit'));
 E.evcancel.addEventListener('click',()=>{hideForm();E.evnew.focus()});
 function submitForm(){
