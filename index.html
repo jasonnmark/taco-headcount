@@ -348,6 +348,12 @@ function pasteMsg(){
     msg+=(cy.adults===Y.adults&&cy.kids===Y.kids)?' <span class="ok">List matches Evite totals ✓</span>'
       :` <span class="bad">List shows ${cy.adults} adults + ${cy.kids} kids yes; Evite totals say ${Y.adults} + ${Y.kids}. Used the totals. (E202)</span>`;
   }
+  // pasted Evite page from a different night?
+  const M=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  const pd=/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,\s+([A-Z][a-z]{2})[a-z]*\.?\s+(\d{1,2})\b/.exec(state.paste);
+  const sd=/^\d{4}-(\d\d)-(\d\d)$/.exec(state.date||'');
+  if(pd&&sd&&M.indexOf(pd[1].toLowerCase())>=0&&(M.indexOf(pd[1].toLowerCase())+1!==+sd[1]||+pd[2]!==+sd[2]))
+    msg+=` <span class="bad">⚠️ This Evite page is for ${esc(pd[1])} ${+pd[2]}, but this event is ${M[+sd[1]-1].replace(/^./,c=>c.toUpperCase())} ${+sd[2]}. Wrong night? (E210)</span>`;
   return msg;
 }
 function renderMeta(){
